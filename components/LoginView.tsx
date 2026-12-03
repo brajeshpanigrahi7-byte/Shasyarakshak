@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Phone, ShieldCheck, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { UIContent, Language } from '../types';
 import { ConfirmationResult } from 'firebase/auth';
-import { sendOtp, verifyOtp, isFirebaseConfigured } from '../services/authService';
+import { sendOtp, verifyOtp, isFirebaseConfigured, describeAuthError, resetRecaptcha } from '../services/authService';
 
 interface LoginViewProps {
   content: UIContent;
@@ -30,8 +30,8 @@ const LoginView: React.FC<LoginViewProps> = ({ content, lang, onLoggedIn }) => {
     try {
       const result = await sendOtp(phone, RECAPTCHA_CONTAINER_ID);
       setConfirmation(result);
-    } catch {
-      setError(content.loginError);
+    } catch (err) {
+      setError(describeAuthError(err, isOdia));
     } finally {
       setLoading(false);
     }
@@ -45,8 +45,8 @@ const LoginView: React.FC<LoginViewProps> = ({ content, lang, onLoggedIn }) => {
       await verifyOtp(confirmation, otp);
       setSuccess(true);
       setTimeout(onLoggedIn, 800);
-    } catch {
-      setError(content.loginError);
+    } catch (err) {
+      setError(describeAuthError(err, isOdia));
     } finally {
       setLoading(false);
     }
@@ -127,7 +127,7 @@ const LoginView: React.FC<LoginViewProps> = ({ content, lang, onLoggedIn }) => {
               {loading ? content.loginVerifyingOtp : content.loginVerifyOtp}
             </button>
             <button
-              onClick={() => { setConfirmation(null); setOtp(''); setError(''); }}
+              onClick={() => { resetRecaptcha(); setConfirmation(null); setOtp(''); setError(''); }}
               className={`w-full text-center text-xs text-slate-400 mt-3 ${isOdia ? 'font-odia' : ''}`}
             >
               {content.loginChangeNumber}

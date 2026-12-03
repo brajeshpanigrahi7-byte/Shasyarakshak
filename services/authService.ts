@@ -31,6 +31,15 @@ export function toE164Indian(rawNumber: string): string {
   return `+${digits}`;
 }
 
+// A used or failed reCAPTCHA token cannot be reused, so throw the verifier away
+// after every failure — otherwise every retry after the first one fails too.
+export function resetRecaptcha(): void {
+  if (recaptchaVerifier) {
+    try { recaptchaVerifier.clear(); } catch { /* already cleared */ }
+    recaptchaVerifier = null;
+  }
+}
+
 export async function sendOtp(phoneNumber: string, recaptchaContainerId: string): Promise<ConfirmationResult> {
   const auth = getAuthInstance();
   if (!auth) throw new Error('FIREBASE_NOT_CONFIGURED');
@@ -38,7 +47,70 @@ export async function sendOtp(phoneNumber: string, recaptchaContainerId: string)
   const verifier = getRecaptcha(recaptchaContainerId);
   if (!verifier) throw new Error('FIREBASE_NOT_CONFIGURED');
 
-  return signInWithPhoneNumber(auth, toE164Indian(phoneNumber), verifier);
+  try {
+    return await signInWithPhoneNumber(auth, toE164Indian(phoneNumber), verifier);
+  } catch (err) {
+    resetRecaptcha();
+    throw err;
+  }
+}
+
+// Turns a Firebase Auth error into a message a farmer (and the developer) can act on.
+// The raw code is also logged to the browser console for debugging.
+export function describeAuthError(err: unknown, odia: boolean): string {
+  const code = (err as { code?: string })?.code || (err as Error)?.message || 'unknown';
+  console.error('[auth] OTP error:', code, err);
+  const m: Record<string, [string, string]> = {
+    'auth/unauthorized-domain': [
+      'This website is not authorized for login. (Admin: add this domain in Firebase → Authentication → Settings → Authorized domains.)',
+      'ଏହି ୱେବସାଇଟ୍ ଲଗଇନ୍ ପାଇଁ ଅନୁମୋଦିତ ନୁହେଁ। (Admin: Firebase ରେ Authorized domains ରେ ଏହି ଡୋମେନ୍ ଯୋଡନ୍ତୁ।)',
+    ],
+    'auth/operation-not-allowed': [
+      'Phone login is turned off. (Admin: enable Phone in Firebase → Authentication → Sign-in method.)',
+      'ଫୋନ୍ ଲଗଇନ୍ ବନ୍ଦ ଅଛି। (Admin: Firebase ରେ Phone sign-in ଚାଲୁ କରନ୍ତୁ।)',
+    ],
+    'auth/billing-not-enabled': [
+      'SMS sending is not enabled. (Admin: upgrade the Firebase project to the Blaze plan.)',
+      'SMS ପଠାଇବା ଚାଲୁ ନାହିଁ। (Admin: Firebase ପ୍ରୋଜେକ୍ଟକୁ Blaze plan କୁ ଅପଗ୍ରେଡ୍ କରନ୍ତୁ।)',
+    ],
+    'auth/quota-exceeded': [
+      'Daily SMS limit reached. Please try again later.',
+      'ଆଜିର SMS ସୀମା ଶେଷ। ପରେ ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।',
+    ],
+    'auth/too-many-requests': [
+      'Too many attempts from this device. Please wait a while and try again.',
+      'ଅଧିକ ଚେଷ୍ଟା ହୋଇଛି। କିଛି ସମୟ ପରେ ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।',
+    ],
+    'auth/invalid-phone-number': [
+      'Please enter a valid 10-digit mobile number.',
+      'ଦୟାକରି ଏକ ସଠିକ୍ 10-ଅଙ୍କ ମୋବାଇଲ୍ ନମ୍ବର ଦିଅନ୍ତୁ।',
+    ],
+    'auth/invalid-app-credential': [
+      'Security check failed. Please refresh the page and try again.',
+      'ସୁରକ୍ଷା ଯାଞ୍ଚ ବିଫଳ। ପେଜ୍ ରିଫ୍ରେସ୍ କରି ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।',
+    ],
+    'auth/captcha-check-failed': [
+      'Security check failed. Please refresh the page and try again.',
+      'ସୁରକ୍ଷା ଯାଞ୍ଚ ବିଫଳ। ପେଜ୍ ରିଫ୍ରେସ୍ କରି ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।',
+    ],
+    'auth/invalid-verification-code': [
+      'Wrong OTP. Please check the code and try again.',
+      'ଭୁଲ୍ OTP। କୋଡ୍ ଯାଞ୍ଚ କରି ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।',
+    ],
+    'auth/code-expired': [
+      'This OTP has expired. Please request a new one.',
+      'OTP ର ସମୟ ଶେଷ। ନୂଆ OTP ମାଗନ୍ତୁ।',
+    ],
+    'auth/network-request-failed': [
+      'No internet connection. Please check your network and try again.',
+      'ଇଣ୍ଟରନେଟ୍ ସଂଯୋଗ ନାହିଁ। ନେଟୱର୍କ ଯାଞ୍ଚ କରି ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।',
+    ],
+  };
+  const hit = m[code];
+  if (hit) return odia ? hit[1] : hit[0];
+  return odia
+    ? `OTP ପଠାଯାଇପାରିଲା ନାହିଁ। ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ। (${code})`
+    : `Could not send OTP. Please try again. (${code})`;
 }
 
 export async function verifyOtp(confirmation: ConfirmationResult, code: string): Promise<User> {
