@@ -66,8 +66,8 @@ export function describeAuthError(err: unknown, odia: boolean): string {
       'ଏହି ୱେବସାଇଟ୍ ଲଗଇନ୍ ପାଇଁ ଅନୁମୋଦିତ ନୁହେଁ। (Admin: Firebase ରେ Authorized domains ରେ ଏହି ଡୋମେନ୍ ଯୋଡନ୍ତୁ।)',
     ],
     'auth/operation-not-allowed': [
-      'Phone login is turned off. (Admin: enable Phone in Firebase → Authentication → Sign-in method.)',
-      'ଫୋନ୍ ଲଗଇନ୍ ବନ୍ଦ ଅଛି। (Admin: Firebase ରେ Phone sign-in ଚାଲୁ କରନ୍ତୁ।)',
+      'SMS login is blocked for this number. (Admin: real SMS needs the Firebase Blaze plan and India allowed in SMS region policy; on the free plan use a test number from Sign-in method → Phone → Phone numbers for testing.)',
+      'ଏହି ନମ୍ବରକୁ SMS ପଠାଯାଇପାରିବ ନାହିଁ। (Admin: ପ୍ରକୃତ SMS ପାଇଁ Blaze plan ଦରକାର; ମାଗଣା plan ରେ Firebase ର test number ବ୍ୟବହାର କରନ୍ତୁ।)',
     ],
     'auth/billing-not-enabled': [
       'SMS sending is not enabled. (Admin: upgrade the Firebase project to the Blaze plan.)',
@@ -101,6 +101,30 @@ export function describeAuthError(err: unknown, odia: boolean): string {
       'This OTP has expired. Please request a new one.',
       'OTP ର ସମୟ ଶେଷ। ନୂଆ OTP ମାଗନ୍ତୁ।',
     ],
+    'auth/invalid-credential': [
+      'Wrong email or password.',
+      'ଭୁଲ୍ ଇମେଲ୍ କିମ୍ବା ପାସୱାର୍ଡ।',
+    ],
+    'auth/wrong-password': [
+      'Wrong email or password.',
+      'ଭୁଲ୍ ଇମେଲ୍ କିମ୍ବା ପାସୱାର୍ଡ।',
+    ],
+    'auth/user-not-found': [
+      'No account found with this email. (Admin: add it in Firebase → Authentication → Users.)',
+      'ଏହି ଇମେଲ୍ ରେ କୌଣସି ଆକାଉଣ୍ଟ୍ ନାହିଁ।',
+    ],
+    'auth/invalid-email': [
+      'Please enter a valid email address.',
+      'ଦୟାକରି ଏକ ସଠିକ୍ ଇମେଲ୍ ଦିଅନ୍ତୁ।',
+    ],
+    'auth/user-disabled': [
+      'This account has been disabled.',
+      'ଏହି ଆକାଉଣ୍ଟ୍ ବନ୍ଦ କରାଯାଇଛି।',
+    ],
+    'permission-denied': [
+      'Signed in, but the officer record could not be read. (Admin: check the officers document ID equals the user UID, and publish firestore.rules.)',
+      'ଲଗଇନ୍ ହେଲା, କିନ୍ତୁ ଅଫିସର୍ ରେକର୍ଡ ପଢ଼ିହେଲା ନାହିଁ।',
+    ],
     'auth/network-request-failed': [
       'No internet connection. Please check your network and try again.',
       'ଇଣ୍ଟରନେଟ୍ ସଂଯୋଗ ନାହିଁ। ନେଟୱର୍କ ଯାଞ୍ଚ କରି ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।',
@@ -109,8 +133,8 @@ export function describeAuthError(err: unknown, odia: boolean): string {
   const hit = m[code];
   if (hit) return odia ? hit[1] : hit[0];
   return odia
-    ? `OTP ପଠାଯାଇପାରିଲା ନାହିଁ। ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ। (${code})`
-    : `Could not send OTP. Please try again. (${code})`;
+    ? `କିଛି ତ୍ରୁଟି ହେଲା। ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ। (${code})`
+    : `Something went wrong. Please try again. (${code})`;
 }
 
 export async function verifyOtp(confirmation: ConfirmationResult, code: string): Promise<User> {

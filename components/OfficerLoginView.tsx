@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Mail, Lock, ShieldCheck, AlertCircle } from 'lucide-react';
 import { UIContent, Language } from '../types';
 import { signInOfficer, fetchOfficerRecord, isFirebaseConfigured } from '../services/officerService';
-import { logout } from '../services/authService';
+import { logout, describeAuthError } from '../services/authService';
 
 interface OfficerLoginViewProps {
   content: UIContent;
@@ -34,8 +34,8 @@ const OfficerLoginView: React.FC<OfficerLoginViewProps> = ({ content, lang, onLo
         return;
       }
       onLoggedIn();
-    } catch {
-      setError(content.officerLoginError);
+    } catch (err) {
+      setError(describeAuthError(err, isOdia));
     } finally {
       setLoading(false);
     }
