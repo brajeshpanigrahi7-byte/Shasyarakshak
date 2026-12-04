@@ -167,6 +167,10 @@ export interface DistrictAggregate {
   totalReports: number;
   diseaseCounts: Record<string, number>;
   highSeverityCount: number;
+  cropCounts: Record<string, number>;
+  healthyCount: number;
+  last30DaysCount: number;
+  recentReports: { cropType: string; diagnosisName: string; severity: string; isHealthy: boolean; createdAt: number }[];
 }
 
 // ---- Officer / KVK account (allowlist doc at officers/{uid}, admin-provisioned) ----

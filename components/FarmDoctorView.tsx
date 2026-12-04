@@ -3,6 +3,7 @@ import { Stethoscope, RefreshCw, AlertTriangle, Edit3 } from 'lucide-react';
 import { UIContent, Language, FarmProfile, FarmDoctorAdvisory, SoilType, CropType, WeatherSnapshot } from '../types';
 import { getFarmProfile, saveFarmProfile, getCachedAdvisory, cacheAdvisory } from '../services/farmProfileService';
 import { generateFarmDoctorAdvisory } from '../services/geminiService';
+import { ODISHA_DISTRICTS } from '../data/districts';
 import { fetchWeatherForCurrentLocation } from '../services/weatherService';
 
 interface FarmDoctorViewProps {
@@ -87,7 +88,11 @@ const FarmDoctorView: React.FC<FarmDoctorViewProps> = ({ content, lang }) => {
               onChange={(e) => setForm({ ...form, district: e.target.value })}
               className="w-full border border-slate-200 dark:border-slate-600 dark:bg-slate-900 dark:text-white rounded-lg px-3 py-2 text-sm"
               placeholder="e.g. Cuttack"
+              list="odisha-districts"
             />
+            <datalist id="odisha-districts">
+              {ODISHA_DISTRICTS.map((d) => <option key={d.name} value={d.name} />)}
+            </datalist>
           </div>
 
           <div>

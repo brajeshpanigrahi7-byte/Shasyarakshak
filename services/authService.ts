@@ -14,12 +14,19 @@ let recaptchaVerifier: RecaptchaVerifier | null = null;
 
 // Firebase requires an invisible reCAPTCHA bound to a real DOM element before it will
 // send an SMS — this must exist in the page before calling sendOtp().
-function getRecaptcha(containerId: string): RecaptchaVerifier | null {
+// A brand-new verifier on a brand-new element for every attempt. Reusing the same
+// element after a failure (or after the login screen re-mounts) makes Google throw
+// "reCAPTCHA has already been rendered in this element".
+function freshRecaptcha(containerId: string): RecaptchaVerifier | null {
   const auth = getAuthInstance();
   if (!auth) return null;
-  if (!recaptchaVerifier) {
-    recaptchaVerifier = new RecaptchaVerifier(auth, containerId, { size: 'invisible' });
-  }
+  resetRecaptcha();
+  const host = document.getElementById(containerId);
+  if (!host) throw new Error('RECAPTCHA_CONTAINER_MISSING');
+  host.innerHTML = '';
+  const el = document.createElement('div');
+  host.appendChild(el);
+  recaptchaVerifier = new RecaptchaVerifier(auth, el, { size: 'invisible' });
   return recaptchaVerifier;
 }
 
@@ -44,7 +51,7 @@ export async function sendOtp(phoneNumber: string, recaptchaContainerId: string)
   const auth = getAuthInstance();
   if (!auth) throw new Error('FIREBASE_NOT_CONFIGURED');
 
-  const verifier = getRecaptcha(recaptchaContainerId);
+  const verifier = freshRecaptcha(recaptchaContainerId);
   if (!verifier) throw new Error('FIREBASE_NOT_CONFIGURED');
 
   try {

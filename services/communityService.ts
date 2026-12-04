@@ -3,14 +3,13 @@ import {
   addDoc,
   query,
   where,
-  orderBy,
-  limit,
   getDocs,
   serverTimestamp,
   Timestamp,
 } from 'firebase/firestore';
 import { getDb, isFirebaseConfigured } from './firebaseClient';
 import { CommunityPost, CommunityReply, CropType } from '../types';
+import { districtVariants } from '../data/districts';
 
 export { isFirebaseConfigured };
 
@@ -21,14 +20,12 @@ export async function fetchDistrictPosts(district: string): Promise<CommunityPos
   const db = getDb();
   if (!db) return [];
 
-  const q = query(
-    collection(db, POSTS_COLLECTION),
-    where('district', '==', district),
-    orderBy('createdAt', 'desc'),
-    limit(50)
-  );
+  // No orderBy here on purpose: where + orderBy on different fields needs a Firestore
+  // composite index, and without it the whole query fails. We sort in the browser.
+  // `in` matches every common spelling of the district (Balasore / Baleshwar / ବାଲେଶ୍ୱର).
+  const q = query(collection(db, POSTS_COLLECTION), where('district', 'in', districtVariants(district)));
   const snap = await getDocs(q);
-  return snap.docs.map((d) => {
+  const posts = snap.docs.map((d) => {
     const data = d.data();
     return {
       id: d.id,
@@ -40,6 +37,7 @@ export async function fetchDistrictPosts(district: string): Promise<CommunityPos
       replyCount: data.replyCount ?? 0,
     };
   });
+  return posts.sort((a, b) => b.createdAt - a.createdAt).slice(0, 50);
 }
 
 export async function postQuestion(
@@ -65,9 +63,9 @@ export async function fetchReplies(postId: string): Promise<CommunityReply[]> {
   const db = getDb();
   if (!db) return [];
 
-  const q = query(collection(db, REPLIES_COLLECTION), where('postId', '==', postId), orderBy('createdAt', 'asc'));
+  const q = query(collection(db, REPLIES_COLLECTION), where('postId', '==', postId));
   const snap = await getDocs(q);
-  return snap.docs.map((d) => {
+  const replies = snap.docs.map((d) => {
     const data = d.data();
     return {
       id: d.id,
@@ -78,6 +76,7 @@ export async function fetchReplies(postId: string): Promise<CommunityReply[]> {
       createdAt: (data.createdAt as Timestamp)?.toMillis?.() ?? Date.now(),
     };
   });
+  return replies.sort((a, b) => a.createdAt - b.createdAt);
 }
 
 export async function postReply(

@@ -10,10 +10,19 @@ import {
   Send,
   ShieldCheck,
   Users,
+  MapPin,
+  Phone,
+  Mail,
+  Sprout,
+  CheckCircle2,
+  CalendarDays,
 } from 'lucide-react';
 import { UIContent, Language, DistrictAggregate, CommunityPost, CommunityReply, OfficerRecord } from '../types';
 import { fetchDistrictAggregate } from '../services/outbreakService';
 import { fetchDistrictPosts, fetchReplies, postReply, isFirebaseConfigured } from '../services/communityService';
+import { describeAuthError } from '../services/authService';
+import { ODISHA_DISTRICTS, findDistrict } from '../data/districts';
+import { ODISHA_KVKS } from '../data/kvkOdisha';
 
 interface OfficerDashboardViewProps {
   content: UIContent;
@@ -24,7 +33,9 @@ interface OfficerDashboardViewProps {
 const OfficerDashboardView: React.FC<OfficerDashboardViewProps> = ({ content, lang, officer }) => {
   const isOdia = lang === Language.ODIA;
   // Officers don't have a farm profile — default the district to their assigned one.
-  const [district, setDistrict] = useState(officer.district || '');
+  const [district, setDistrict] = useState(findDistrict(officer.district || '')?.name || officer.district || '');
+  const [error, setError] = useState('');
+  const [loadedDistrict, setLoadedDistrict] = useState('');
   const [aggregate, setAggregate] = useState<DistrictAggregate | null>(null);
   const [posts, setPosts] = useState<CommunityPost[]>([]);
   const [loading, setLoading] = useState(false);
@@ -38,15 +49,19 @@ const OfficerDashboardView: React.FC<OfficerDashboardViewProps> = ({ content, la
     const dd = d.trim();
     if (!configured || !dd) return;
     setLoading(true);
-    try {
-      const [agg, ps] = await Promise.all([fetchDistrictAggregate(dd), fetchDistrictPosts(dd)]);
-      setAggregate(agg);
-      setPosts(ps);
-      setExpandedId(null);
-      setReplies({});
-    } finally {
-      setLoading(false);
-    }
+    setError('');
+    // allSettled: if one part fails (e.g. reports blocked by rules) the other part
+    // still shows, and the officer sees WHY instead of a blank screen.
+    const [aggRes, postsRes] = await Promise.allSettled([fetchDistrictAggregate(dd), fetchDistrictPosts(dd)]);
+    const empty: DistrictAggregate = { district: dd, totalReports: 0, diseaseCounts: {}, highSeverityCount: 0, cropCounts: {}, healthyCount: 0, last30DaysCount: 0, recentReports: [] };
+    setAggregate(aggRes.status === 'fulfilled' && aggRes.value ? aggRes.value : empty);
+    setPosts(postsRes.status === 'fulfilled' ? postsRes.value : []);
+    const failed = [aggRes, postsRes].find((r) => r.status === 'rejected') as PromiseRejectedResult | undefined;
+    if (failed) setError(describeAuthError(failed.reason, isOdia));
+    setLoadedDistrict(dd);
+    setExpandedId(null);
+    setReplies({});
+    setLoading(false);
   };
 
   useEffect(() => {
@@ -62,8 +77,12 @@ const OfficerDashboardView: React.FC<OfficerDashboardViewProps> = ({ content, la
     setExpandedId(postId);
     setReplyText('');
     if (!replies[postId]) {
-      const data = await fetchReplies(postId);
-      setReplies((prev) => ({ ...prev, [postId]: data }));
+      try {
+        const data = await fetchReplies(postId);
+        setReplies((prev) => ({ ...prev, [postId]: data }));
+      } catch (err) {
+        setError(describeAuthError(err, isOdia));
+      }
     }
   };
 
@@ -76,6 +95,8 @@ const OfficerDashboardView: React.FC<OfficerDashboardViewProps> = ({ content, la
       setReplyText('');
       const data = await fetchReplies(postId);
       setReplies((prev) => ({ ...prev, [postId]: data }));
+    } catch (err) {
+      setError(describeAuthError(err, isOdia));
     } finally {
       setReplyingTo(null);
     }
@@ -108,14 +129,17 @@ const OfficerDashboardView: React.FC<OfficerDashboardViewProps> = ({ content, la
       </div>
 
       <div className="flex gap-2 mb-5">
-        <input
-          type="text"
+        <select
           value={district}
-          onChange={(e) => setDistrict(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && load(district)}
-          placeholder={content.farmProfileDistrict}
-          className="flex-1 border border-slate-200 dark:border-slate-600 dark:bg-slate-900 dark:text-white rounded-lg px-3 py-2 text-sm"
-        />
+          onChange={(e) => { setDistrict(e.target.value); load(e.target.value); }}
+          className={`flex-1 border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-900 dark:text-white rounded-lg px-3 py-2 text-sm ${isOdia ? 'font-odia' : ''}`}
+        >
+          <option value="">{content.farmProfileDistrict}</option>
+          {district && !findDistrict(district) && <option value={district}>{district}</option>}
+          {ODISHA_DISTRICTS.map((d) => (
+            <option key={d.name} value={d.name}>{isOdia ? `${d.odia} (${d.name})` : d.name}</option>
+          ))}
+        </select>
         <button
           onClick={() => load(district)}
           className={`px-4 rounded-lg bg-slate-800 dark:bg-emerald-600 text-white text-sm font-semibold ${isOdia ? 'font-odia' : ''}`}
@@ -124,7 +148,38 @@ const OfficerDashboardView: React.FC<OfficerDashboardViewProps> = ({ content, la
         </button>
       </div>
 
-      {loading && <p className="text-center text-sm text-slate-400 py-6">...</p>}
+      {loading && <p className="text-center text-sm text-slate-400 py-6">{isOdia ? 'ଲୋଡ୍ ହେଉଛି...' : 'Loading...'}</p>}
+
+      {!loading && !aggregate && !error && (
+        <p className={`text-center text-slate-500 dark:text-slate-400 text-sm py-6 ${isOdia ? 'font-odia' : ''}`}>
+          {isOdia ? 'ଆପଣଙ୍କ ଜିଲ୍ଲା ବାଛନ୍ତୁ।' : 'Choose your district to see its information.'}
+        </p>
+      )}
+
+      {!loading && error && (
+        <div className="bg-red-50 dark:bg-red-900/20 border border-red-100 dark:border-red-800 rounded-2xl p-4 mb-4 flex gap-2">
+          <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+          <p className={`text-sm text-red-700 dark:text-red-300 ${isOdia ? 'font-odia' : ''}`}>{error}</p>
+        </div>
+      )}
+
+      {!loading && aggregate && (() => {
+        const d = findDistrict(loadedDistrict);
+        const kvk = ODISHA_KVKS.find((k) => d && (k.district === d.name || d.aliases.includes(k.district)));
+        if (!kvk) return null;
+        return (
+          <div className="bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-2xl p-4 mb-4">
+            <p className={`text-sm font-bold text-slate-800 dark:text-slate-100 mb-2 ${isOdia ? 'font-odia' : ''}`}>{kvk.name}</p>
+            <p className={`text-xs text-slate-500 dark:text-slate-400 flex gap-1.5 mb-1 ${isOdia ? 'font-odia' : ''}`}>
+              <MapPin className="w-3.5 h-3.5 shrink-0 mt-0.5" /> {isOdia ? kvk.addressOdia : kvk.address}
+            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap gap-x-4 gap-y-1">
+              <a href={`tel:${kvk.phone}`} className="flex items-center gap-1 hover:text-emerald-600"><Phone className="w-3.5 h-3.5" /> {kvk.phone}</a>
+              <a href={`mailto:${kvk.email}`} className="flex items-center gap-1 hover:text-emerald-600"><Mail className="w-3.5 h-3.5" /> {kvk.email}</a>
+            </p>
+          </div>
+        );
+      })()}
 
       {!loading && aggregate && aggregate.totalReports === 0 && (
         <p className={`text-center text-slate-500 dark:text-slate-400 text-sm py-6 ${isOdia ? 'font-odia' : ''}`}>{content.officerNoData}</p>
@@ -147,7 +202,36 @@ const OfficerDashboardView: React.FC<OfficerDashboardViewProps> = ({ content, la
                 <p className="text-xl font-bold text-red-700 dark:text-red-400">{aggregate.highSeverityCount}</p>
               </div>
             </div>
+            <div className="bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-2xl p-4 flex items-center gap-3">
+              <CheckCircle2 className="w-6 h-6 text-emerald-500 shrink-0" />
+              <div>
+                <p className={`text-xs text-slate-400 ${isOdia ? 'font-odia' : ''}`}>{isOdia ? 'ସୁସ୍ଥ ଫସଲ' : 'Healthy crops'}</p>
+                <p className="text-xl font-bold text-emerald-700 dark:text-emerald-400">{aggregate.healthyCount}</p>
+              </div>
+            </div>
+            <div className="bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-2xl p-4 flex items-center gap-3">
+              <CalendarDays className="w-6 h-6 text-indigo-500 shrink-0" />
+              <div>
+                <p className={`text-xs text-slate-400 ${isOdia ? 'font-odia' : ''}`}>{isOdia ? 'ଗତ ୩୦ ଦିନ' : 'Last 30 days'}</p>
+                <p className="text-xl font-bold text-slate-800 dark:text-slate-100">{aggregate.last30DaysCount}</p>
+              </div>
+            </div>
           </div>
+
+          {Object.keys(aggregate.cropCounts).length > 0 && (
+            <div className="bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-2xl p-5 mb-5">
+              <h3 className={`text-sm font-bold text-slate-700 dark:text-slate-200 mb-3 flex items-center gap-2 ${isOdia ? 'font-odia' : ''}`}>
+                <Sprout className="w-4 h-4 text-emerald-600" /> {isOdia ? 'ଫସଲ ଅନୁଯାୟୀ ରିପୋର୍ଟ' : 'Reports by crop'}
+              </h3>
+              <div className="flex flex-wrap gap-2">
+                {(Object.entries(aggregate.cropCounts) as [string, number][]).sort((a, b) => b[1] - a[1]).map(([crop, n]) => (
+                  <span key={crop} className="text-xs px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-900/30 text-emerald-800 dark:text-emerald-300">
+                    {crop} · {n}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-2xl p-5">
             <h3 className={`text-sm font-bold text-slate-700 dark:text-slate-200 mb-3 ${isOdia ? 'font-odia' : ''}`}>
@@ -178,6 +262,27 @@ const OfficerDashboardView: React.FC<OfficerDashboardViewProps> = ({ content, la
               ? 'ଏହା ଶସ୍ୟରକ୍ଷକ ବ୍ୟବହାରକାରୀଙ୍କ ସ୍ୱେଚ୍ଛାରେ ସେୟାର୍ କରାଯାଇଥିବା ତଥ୍ୟ ଉପରେ ଆଧାରିତ, ସରକାରୀ ତଥ୍ୟ ନୁହେଁ।'
               : "Based on data voluntarily shared by Shasyarakshak users, not official government statistics."}
           </p>
+
+          <div className="bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-2xl p-5 mt-5">
+            <h3 className={`text-sm font-bold text-slate-700 dark:text-slate-200 mb-3 ${isOdia ? 'font-odia' : ''}`}>
+              {isOdia ? 'ସାମ୍ପ୍ରତିକ ରିପୋର୍ଟ' : 'Recent reports'}
+            </h3>
+            <div className="divide-y divide-slate-100 dark:divide-slate-700">
+              {aggregate.recentReports.map((r, i) => (
+                <div key={i} className="py-2 flex items-center justify-between gap-2 text-xs">
+                  <div>
+                    <p className="text-slate-700 dark:text-slate-200 font-medium">{r.isHealthy ? (isOdia ? 'ସୁସ୍ଥ' : 'Healthy') : r.diagnosisName}</p>
+                    <p className="text-slate-400">{r.cropType} · {new Date(r.createdAt).toLocaleDateString()}</p>
+                  </div>
+                  {!r.isHealthy && r.severity && (
+                    <span className={`px-2 py-0.5 rounded-full shrink-0 ${r.severity === 'High' ? 'bg-red-100 text-red-700' : r.severity === 'Medium' ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-600'}`}>
+                      {r.severity}
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       )}
 

@@ -1,6 +1,7 @@
 import { collection, addDoc, query, where, getDocs, serverTimestamp, Timestamp } from 'firebase/firestore';
 import { getDb } from './firebaseClient';
 import { DiagnosisReport, DistrictAggregate, DiagnosisResult, CropType } from '../types';
+import { districtVariants } from '../data/districts';
 
 const REPORTS_COLLECTION = 'diagnosis_reports';
 const OPT_IN_KEY = 'shasya_share_reports_optin';
@@ -38,18 +39,29 @@ export async function fetchDistrictAggregate(district: string): Promise<District
   const db = getDb();
   if (!db) return null;
 
-  const q = query(collection(db, REPORTS_COLLECTION), where('district', '==', district));
+  const q = query(collection(db, REPORTS_COLLECTION), where('district', 'in', districtVariants(district)));
   const snap = await getDocs(q);
 
   if (snap.empty) {
-    return { district, totalReports: 0, diseaseCounts: {}, highSeverityCount: 0 };
+    return { district, totalReports: 0, diseaseCounts: {}, highSeverityCount: 0, cropCounts: {}, healthyCount: 0, last30DaysCount: 0, recentReports: [] };
   }
 
   const diseaseCounts: Record<string, number> = {};
+  const cropCounts: Record<string, number> = {};
   let highSeverityCount = 0;
+  let healthyCount = 0;
+  let last30DaysCount = 0;
+  const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+  const recent: DistrictAggregate['recentReports'] = [];
 
   snap.docs.forEach((d) => {
     const data = d.data() as Omit<DiagnosisReport, 'id'> & { createdAt?: Timestamp };
+    const at = data.createdAt?.toMillis?.() ?? Date.now();
+    const crop = String(data.cropType || 'unknown');
+    cropCounts[crop] = (cropCounts[crop] || 0) + 1;
+    if (data.isHealthy) healthyCount += 1;
+    if (at >= cutoff) last30DaysCount += 1;
+    recent.push({ cropType: crop, diagnosisName: data.diagnosisName, severity: String(data.severity ?? ''), isHealthy: Boolean(data.isHealthy), createdAt: at });
     if (!data.isHealthy) {
       diseaseCounts[data.diagnosisName] = (diseaseCounts[data.diagnosisName] || 0) + 1;
     }
@@ -61,5 +73,9 @@ export async function fetchDistrictAggregate(district: string): Promise<District
     totalReports: snap.size,
     diseaseCounts,
     highSeverityCount,
+    cropCounts,
+    healthyCount,
+    last30DaysCount,
+    recentReports: recent.sort((a, b) => b.createdAt - a.createdAt).slice(0, 15),
   };
 }
